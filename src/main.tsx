@@ -2,13 +2,25 @@ import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, type Session } from "@supabase/supabase-js";
 import "./style.css";
-const db = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, {
-  auth: { storage: sessionStorage, detectSessionInUrl: false },
-});
+const db = createClient(
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_ANON_KEY,
+  {
+    auth: { storage: sessionStorage, detectSessionInUrl: false },
+  },
+);
 const schema: Record<string, string[][]> = {
   Leads: [
-    ["Company", "Contact", "Source", "Follow-up"],
-    ["New", "Contacted", "Qualified", "Closed"],
+    ["Company", "Contact", "Source", "Follow-up", "Subject", "Draft"],
+    [
+      "New",
+      "Review",
+      "Approved",
+      "Contacted",
+      "Qualified",
+      "Closed",
+      "Do not contact",
+    ],
   ],
   "Sales CRM": [
     ["Opportunity", "Client", "Value BDT", "Follow-up"],
@@ -77,7 +89,8 @@ function App() {
     <main className="login">
       <small>GRIDLINE / AGENCY OS</small>
       <h1>{setup ? "Set up owner access" : "Welcome back"}</h1>
-      <form key={String(setup)}
+      <form
+        key={String(setup)}
         onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
@@ -94,14 +107,19 @@ function App() {
                 options: { emailRedirectTo: window.location.origin },
               });
               if (error) {
-                fail("Registration unavailable. Check the owner email or try signing in.");
+                fail(
+                  "Registration unavailable. Check the owner email or try signing in.",
+                );
               } else {
                 changeMode(false);
-                fail("Check your email and confirm your account. Then return here to sign in.");
+                fail(
+                  "Check your email and confirm your account. Then return here to sign in.",
+                );
               }
             } else {
               const { error } = await db.auth.signInWithPassword(credentials);
-              if (error) fail("Unable to sign in. Check your details or try later.");
+              if (error)
+                fail("Unable to sign in. Check your details or try later.");
             }
           } catch {
             fail("Connection failed.");
@@ -124,9 +142,23 @@ function App() {
             required
           />
         </label>
-        {setup && <small>Use a unique password of at least 12 characters. Only the registered owner email is eligible.</small>}
-        <button disabled={busy}>{setup ? "Send confirmation email" : "Sign in"}</button>
-        <button type="button" disabled={busy} onClick={() => { changeMode(!setup); fail(""); }}>
+        {setup && (
+          <small>
+            Use a unique password of at least 12 characters. Only the registered
+            owner email is eligible.
+          </small>
+        )}
+        <button disabled={busy}>
+          {setup ? "Send confirmation email" : "Sign in"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            changeMode(!setup);
+            fail("");
+          }}
+        >
           {setup ? "Back to sign in" : "First time? Set up owner access"}
         </button>
       </form>
@@ -141,6 +173,17 @@ function Workspace({ session }: { session: Session }) {
     [busy, wait] = useState(true),
     [role, choose] = useState(Object.keys(roles)[0]);
   const uid = session.user.id;
+  const [context, briefLead] = useState("");
+  function brief(r: Row, assistant: string) {
+    briefLead(
+      [r.title, r.notes, r.details.Subject, r.details.Draft]
+        .filter(Boolean)
+        .join("\n\n"),
+    );
+    choose(assistant);
+    go("AI Command Center");
+    window.scrollTo(0, 0);
+  }
   async function run(fn: () => Promise<void>) {
     wait(true);
     fail("");
@@ -256,6 +299,7 @@ function Workspace({ session }: { session: Session }) {
                 <p>{task}</p>
                 <button
                   onClick={() => {
+                    briefLead("");
                     choose(name);
                     go("AI Command Center");
                   }}
@@ -266,9 +310,10 @@ function Workspace({ session }: { session: Session }) {
             ))}
           </section>
         ) : page === "AI Command Center" ? (
-          <Assistant key={role} role={role} choose={choose} />
+          <Assistant initial={context} key={role} role={role} choose={choose} />
         ) : (
           <Module
+            brief={brief}
             key={page}
             page={page}
             rows={rows.filter((r) => r.module === page)}
@@ -298,11 +343,13 @@ function Workspace({ session }: { session: Session }) {
   );
 }
 function Module({
+  brief,
   page,
   rows,
   busy,
   save,
 }: {
+  brief: (r: Row, assistant: string) => void;
   page: string;
   rows: Row[];
   busy: boolean;
@@ -333,6 +380,26 @@ function Module({
       );
   return (
     <>
+      {page === "Leads" && (
+        <article>
+          <small>OUTREACH</small>
+          <h3>
+            {rows.filter((r) => r.status === "Review").length} ready for review
+          </h3>
+          <p>
+            Review the saved copy below. Make final changes in Gmail. Changing
+            the status here never sends a message.
+          </p>
+          <button
+            onClick={() => {
+              find("");
+              limit("Review");
+            }}
+          >
+            Review queue
+          </button>
+        </article>
+      )}
       {page === "Finance" && (
         <h2>
           Net cash · ৳{" "}
@@ -340,7 +407,10 @@ function Module({
         </h2>
       )}
       {page === "Automations" && (
-        <p>Plan and approve workflows here. Actions stay manual.</p>
+        <p>
+          Scheduled prospecting runs separately in ChatGPT Tasks. Use this list
+          to document workflows. Editing a record does not change the schedule.
+        </p>
       )}
       {page === "Calendar" && <p>Agenda in Dhaka time</p>}
       <header>
@@ -379,7 +449,10 @@ function Module({
                 module: page,
                 status: get("status"),
                 notes: get("notes"),
-                details: Object.fromEntries(fields.map((k) => [k, get(k)])),
+                details: {
+                  ...edit?.details,
+                  ...Object.fromEntries(fields.map((k) => [k, get(k)])),
+                },
               },
               edit?.id || "",
               () => {
@@ -401,6 +474,13 @@ function Module({
             />
           </label>
           {fields.map((k) => {
+            if (k === "Draft")
+              return (
+                <label key={k}>
+                  Draft copy
+                  <textarea rows={8} name={k} defaultValue={edit?.details[k]} />
+                </label>
+              );
             const type = k.includes("BDT")
               ? "number"
               : k === "Start"
@@ -455,6 +535,9 @@ function Module({
             <h3>{r.title}</h3>
             {fields.map(
               (k) =>
+                !(
+                  page === "Leads" && ["Subject", "Draft", "Source"].includes(k)
+                ) &&
                 r.details[k] && (
                   <div key={k}>
                     {k} · {r.details[k]}
@@ -462,6 +545,7 @@ function Module({
                 ),
             )}
             <p>{r.notes}</p>
+            {page === "Leads" && <LeadTools row={r} brief={brief} />}
             <button
               onClick={() => {
                 open(r);
@@ -487,6 +571,100 @@ function Module({
     </>
   );
 }
+function LeadTools({
+  row,
+  brief,
+}: {
+  row: Row;
+  brief: (r: Row, assistant: string) => void;
+}) {
+  const { Contact = "", Source = "", Subject, Draft } = row.details;
+  const [start, select] = useState("");
+  const recipient = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(Contact)
+    ? Contact
+    : "";
+  const instant = Date.parse(start + ":00+06:00");
+  const stamp = (ms: number) =>
+    new Date(ms).toISOString().replace(/[-:]/g, "").replace(".000", "");
+  const future = Number.isFinite(instant) && instant > Date.now();
+  const calendar = future
+    ? "https://calendar.google.com/calendar/render?" +
+      new URLSearchParams({
+        action: "TEMPLATE",
+        text: "Gridline discovery call · " + row.title,
+        dates: stamp(instant) + "/" + stamp(instant + 1200000),
+        ctz: "Asia/Dhaka",
+        details: "Discuss objectives, audience, timeline and next steps.",
+      })
+    : "";
+  return (
+    <div className="lead">
+      {Source &&
+        (/^https:\/\//i.test(Source) ? (
+          <a target="_blank" rel="noreferrer" href={Source}>
+            View source ↗
+          </a>
+        ) : (
+          <p>{Source}</p>
+        ))}
+      {row.status === "Do not contact" ? (
+        <p>Outreach blocked</p>
+      ) : (
+        <>
+          {Draft && (
+            <details>
+              <summary>Review draft</summary>
+              <h4>{Subject}</h4>
+              <p>{Draft}</p>
+            </details>
+          )}
+          {recipient && (
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href={
+                "https://mail.google.com/mail/u/0/#search/" +
+                encodeURIComponent("in:drafts to:" + recipient)
+              }
+            >
+              Find draft in Gmail ↗
+            </a>
+          )}
+          <details>
+            <summary>Brief an assistant</summary>
+            {Object.keys(roles).map((name) => (
+              <button key={name} onClick={() => brief(row, name)}>
+                {name}
+              </button>
+            ))}
+          </details>
+          <details>
+            <summary>Plan a 20-minute call</summary>
+            <label>
+              Start in Dhaka time
+              <input
+                type="datetime-local"
+                value={start}
+                onChange={(e) => select(e.target.value)}
+              />
+            </label>
+            <p>
+              Check availability in Google Calendar before saving. No guests are
+              added.
+            </p>
+            {future ? (
+              <a target="_blank" rel="noreferrer" href={calendar}>
+                Open Calendar proposal ↗
+              </a>
+            ) : (
+              start && <p>Select a future time.</p>
+            )}
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
 type LocalModel = {
   availability: () => Promise<string>;
   create: () => Promise<{
@@ -495,13 +673,15 @@ type LocalModel = {
   }>;
 };
 function Assistant({
+  initial,
   role,
   choose,
 }: {
+  initial: string;
   role: string;
   choose: (s: string) => void;
 }) {
-  const [brief, write] = useState(""),
+  const [brief, write] = useState(initial),
     [draft, show] = useState(""),
     [busy, wait] = useState(false);
   const prompt =
@@ -580,4 +760,3 @@ function Assistant({
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
-

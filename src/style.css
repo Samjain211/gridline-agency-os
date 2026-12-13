@@ -151,3 +151,25 @@ article button {
     right: 16px;
   }
 }
+.lead a {
+  color: #c5ef79;
+  display: block;
+  padding: 10px 0;
+}
+.lead details {
+  border-top: 1px solid #373c3f;
+  padding: 12px 0;
+}
+.lead summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.lead label {
+  margin-top: 12px;
+}
+.lead input {
+  width: 100%;
+}
+.lead p {
+  font-size: 14px;
+}

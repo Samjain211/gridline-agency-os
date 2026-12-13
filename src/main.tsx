@@ -1,3 +1,4 @@
+import Operations from "./Operations";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, type Session } from "@supabase/supabase-js";
@@ -73,15 +74,19 @@ const schema: Record<string, string[][]> = {
   ],
 };
 const roles: Record<string, string> = {
-  "Lead Researcher":
+  "Client Servicing":
+    "Review reply context, flag opt-outs and propose meeting times in both time zones.",
+  "Growth Advisor":
+    "Assess agency performance and propose a measurable growth experiment.",
+  "Research Analyst":
     "Evaluate the supplied evidence for recent activity, decision maker, business needs and service fit. Separate observations from hypotheses. List unknowns and recommend qualify, hold or reject. Do not invent facts or draft outreach.",
   "Agency Manager":
     "Rank priorities and propose a weekly plan with owners and risks.",
-  "Business Development":
+  "Lead Hunter":
     "Define prospect segments, lead sources and qualification criteria.",
   "Sales Executive":
     "Draft a personalized follow-up email and one meeting invitation.",
-  "Creative Executive":
+  "Creative Strategist":
     "Develop three art directions with headlines and production notes.",
   "Operations Executive":
     "Map the workflow into triggers, tasks, dependencies and approval gates.",
@@ -324,6 +329,7 @@ function Workspace({ session }: { session: Session }) {
         <nav>
           {[
             "Overview",
+            "Live Operations",
             ...modules,
             "AI Employees",
             "AI Command Center",
@@ -359,7 +365,9 @@ function Workspace({ session }: { session: Session }) {
         <h1>{page}</h1>
         {page === "Overview" && !busy && !error && <Daily rows={rows} />}
         <p role="alert">{error}</p>
-        {page === "Overview" ? (
+        {page === "Live Operations" ? (
+          <Operations db={db} uid={uid} />
+        ) : page === "Overview" ? (
           <>
             <section>
               {modules.map((m) => (
@@ -595,8 +603,9 @@ function Module({
       {page === "Automations" && (
         <p>
           The US prospecting switch controls discovery only. Research, approved
-          drafts and reply checks run separately through ChatGPT Tasks,
-          Sunday–Thursday at 10 AM Dhaka time. Other workflows are notes.
+          drafts and reply checks run separately through ChatGPT Tasks, at
+          separate intervals shown in Live Operations. Other workflows are
+          notes.
         </p>
       )}
       {page === "Calendar" && <p>Agenda in Dhaka time</p>}

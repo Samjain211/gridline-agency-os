@@ -173,3 +173,20 @@ article button {
 .lead p {
   font-size: 14px;
 }
+.ops strong {
+  font-size: 14px;
+  letter-spacing: 0;
+  margin: 0;
+}
+.ops article {
+  margin-bottom: 10px;
+}
+.ops small {
+  line-height: 1.8;
+}
+.ops button {
+  margin: 3px;
+}
+.ops h3 {
+  overflow-wrap: anywhere;
+}

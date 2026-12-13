@@ -22,6 +22,10 @@ const schema: Record<string, string[][]> = {
       "Verification",
       "Checked",
       "Activity",
+      "Signal date",
+      "Offer",
+      "Fit",
+      "Evidence",
       "Source",
       "Owner source",
       "Activity source",
@@ -33,6 +37,7 @@ const schema: Record<string, string[][]> = {
     [
       "New",
       "Research",
+      "Hold",
       "Researched",
       "Review",
       "Approved",
@@ -89,6 +94,20 @@ type Row = {
   notes: string;
   details: Record<string, string>;
 };
+function fresh(r: Row) {
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Dhaka",
+  }).format(new Date());
+  const age = (key: string) =>
+    (Date.parse(today) - Date.parse(r.details[key])) / 86400000;
+  return (
+    r.details.Evidence === "Pass" &&
+    age("Checked") >= 0 &&
+    age("Checked") <= 14 &&
+    age("Signal date") >= 0 &&
+    age("Signal date") <= 60
+  );
+}
 function Daily({ rows }: { rows: Row[] }) {
   const now = new Date();
   const today = new Intl.DateTimeFormat("sv-SE", {
@@ -402,7 +421,14 @@ function Workspace({ session }: { session: Session }) {
                   .eq("status", row.status)
                   .select("id")
                   .single();
-                if (error) throw error;
+                if (error) {
+                  fail(
+                    error.code === "P0001"
+                      ? error.message
+                      : "Update failed. Refresh to check the latest status.",
+                  );
+                  return;
+                }
                 await load();
               })
             }
@@ -464,6 +490,7 @@ function Module({
     (r) =>
       (!city || r.details.City === city) &&
       (!filter || r.status === filter) &&
+      (filter !== "Researched" || page !== "Leads" || fresh(r)) &&
       [r.title, r.notes, ...Object.values(r.details)]
         .join(" ")
         .toLowerCase()
@@ -510,8 +537,9 @@ function Module({
             Research queue
           </button>
           <p>
-            Confirm the owner, check business activity and record your findings
-            in Notes. Set the status to Approved only when ready for a draft.
+            Approval requires a named owner, published business contacts, a
+            sourced signal from the last 60 days, a specific offer and a check
+            within 14 days. Approval queues a draft only.
           </p>
           <button
             onClick={() => {
@@ -520,6 +548,14 @@ function Module({
             }}
           >
             Ready for decision
+          </button>
+          <button
+            onClick={() => {
+              find("");
+              limit("Hold");
+            }}
+          >
+            On hold
           </button>
           <h3>
             {
@@ -625,6 +661,16 @@ function Module({
             />
           </label>
           {fields.map((k) => {
+            if (k === "Evidence")
+              return (
+                <label key={k}>
+                  Evidence
+                  <select name={k} defaultValue={edit?.details[k] || "Hold"}>
+                    <option>Hold</option>
+                    <option>Pass</option>
+                  </select>
+                </label>
+              );
             if (k === "Draft")
               return (
                 <label key={k}>
@@ -636,7 +682,13 @@ function Module({
               ? "number"
               : k === "Start"
                 ? "datetime-local"
-                : ["Deadline", "Date", "Follow-up"].includes(k)
+                : [
+                      "Deadline",
+                      "Date",
+                      "Follow-up",
+                      "Checked",
+                      "Signal date",
+                    ].includes(k)
                   ? "date"
                   : "text";
             return (
@@ -661,11 +713,16 @@ function Module({
           <label>
             Status
             <select name="status" defaultValue={edit?.status}>
-              {[...new Set([...statuses, ...(edit ? [edit.status] : [])])].map(
-                (s) => (
-                  <option key={s}>{s}</option>
-                ),
-              )}
+              {[
+                ...new Set([
+                  ...statuses.filter(
+                    (s) => page !== "Leads" || s !== "Approved",
+                  ),
+                  ...(edit ? [edit.status] : []),
+                ]),
+              ].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
             </select>
           </label>
           <label>
@@ -703,6 +760,9 @@ function Module({
                   </div>
                 ),
             )}
+            {page === "Leads" && r.status === "Researched" && !fresh(r) && (
+              <p>Needs a fresh evidence check before approval.</p>
+            )}
             <p>{r.notes}</p>
             {page === "Leads" && <LeadTools row={r} brief={brief} />}
             {r.id === discoveryId ? (
@@ -727,6 +787,7 @@ function Module({
               <>
                 {page === "Leads" &&
                   r.status === "Researched" &&
+                  fresh(r) &&
                   !r.details.Draft && (
                     <button
                       className="primary"

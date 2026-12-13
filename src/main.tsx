@@ -2,18 +2,9 @@ import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, type Session } from "@supabase/supabase-js";
 import "./style.css";
-const env = (import.meta as unknown as { env: Record<string, string> }).env;
-
-const key = env.VITE_SUPABASE_ANON_KEY;
-const url = env.VITE_SUPABASE_URL;
-const client =
-  url === "https://cildbfjdgkkeiwpjiopj.supabase.co" &&
-  key?.startsWith("sb_publishable_")
-    ? createClient(url, key, {
-        auth: { storage: sessionStorage, detectSessionInUrl: false },
-      })
-    : null;
-const db = client!;
+const db = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, {
+  auth: { storage: sessionStorage, detectSessionInUrl: false },
+});
 const schema: Record<string, string[][]> = {
   Leads: [
     ["Company", "Contact", "Source", "Follow-up"],
@@ -570,3 +561,4 @@ function Assistant({
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+

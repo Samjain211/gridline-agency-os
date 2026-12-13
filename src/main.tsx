@@ -9,6 +9,7 @@ const db = createClient(
     auth: { storage: sessionStorage, detectSessionInUrl: false },
   },
 );
+const discoveryId = "0db23e9b-dd65-4005-9206-7fb060593c05";
 const schema: Record<string, string[][]> = {
   Leads: [
     [
@@ -88,6 +89,51 @@ type Row = {
   notes: string;
   details: Record<string, string>;
 };
+function Daily({ rows }: { rows: Row[] }) {
+  const now = new Date();
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Dhaka",
+  }).format(now);
+  const businesses = new Map<string, Record<string, string>>();
+  for (const r of rows) {
+    if (r.module !== "Leads") continue;
+    const key = [r.title, r.details.City || ""]
+      .join("|")
+      .toLowerCase()
+      .replace(/[^a-z0-9|]/g, "");
+    const first = businesses.get(key) || {};
+    for (const stage of ["FirstResearched", "FirstContacted"]) {
+      const date = r.details[stage];
+      if (date && (!first[stage] || date < first[stage])) first[stage] = date;
+    }
+    businesses.set(key, first);
+  }
+  const count = (stage: string) =>
+    Array.from(businesses.values()).filter((b) => b[stage] === today).length;
+  const contacts = count("FirstContacted"),
+    research = count("FirstResearched");
+  const goal = 200;
+  return (
+    <article>
+      <small>DAILY TARGET · DHAKA · {today}</small>
+      <h2>
+        {contacts} / {goal} first contacts logged
+      </h2>
+      <progress
+        aria-label="Daily progress"
+        value={Math.min(goal, contacts)}
+        max={goal}
+      />
+      <p>
+        {Math.max(0, goal - contacts)} remaining · {research} newly researched
+      </p>
+      <p>
+        Counts the first move to Contacted by business name and city. Mark only
+        after outreach. Drafts do not count. Refresh for the latest totals.
+      </p>
+    </article>
+  );
+}
 function App() {
   const [setup, changeMode] = useState(false);
   const [session, set] = useState<Session | null | undefined>(),
@@ -292,6 +338,7 @@ function Workspace({ session }: { session: Session }) {
           </button>
         </header>
         <h1>{page}</h1>
+        {page === "Overview" && !busy && !error && <Daily rows={rows} />}
         <p role="alert">{error}</p>
         {page === "Overview" ? (
           <>
@@ -345,6 +392,20 @@ function Workspace({ session }: { session: Session }) {
           <Assistant initial={context} key={role} role={role} choose={choose} />
         ) : (
           <Module
+            transition={(row, status) =>
+              run(async () => {
+                const { error } = await db
+                  .from("records")
+                  .update({ status })
+                  .eq("owner_id", uid)
+                  .eq("id", row.id)
+                  .eq("status", row.status)
+                  .select("id")
+                  .single();
+                if (error) throw error;
+                await load();
+              })
+            }
             brief={brief}
             key={page}
             page={page}
@@ -366,6 +427,8 @@ function Workspace({ session }: { session: Session }) {
                     : old.filter((r) => r.id !== id),
                 );
                 done();
+                if (values && ["Qualified", "Won"].includes(values.status))
+                  await load();
               })
             }
           />
@@ -375,6 +438,7 @@ function Workspace({ session }: { session: Session }) {
   );
 }
 function Module({
+  transition,
   brief,
   page,
   rows,
@@ -382,6 +446,7 @@ function Module({
   save,
 }: {
   brief: (r: Row, assistant: string) => void;
+  transition: (row: Row, status: string) => void;
   page: string;
   rows: Row[];
   busy: boolean;
@@ -448,6 +513,14 @@ function Module({
             Confirm the owner, check business activity and record your findings
             in Notes. Set the status to Approved only when ready for a draft.
           </p>
+          <button
+            onClick={() => {
+              find("");
+              limit("Researched");
+            }}
+          >
+            Ready for decision
+          </button>
           <h3>
             {
               rows.filter(
@@ -471,6 +544,12 @@ function Module({
           </button>
         </article>
       )}
+      {page === "Sales CRM" && (
+        <p>
+          Mark a deal Won only after agreement. Gridline creates the client and
+          kickoff brief automatically.
+        </p>
+      )}
       {page === "Finance" && (
         <h2>
           Net cash · ৳{" "}
@@ -479,8 +558,9 @@ function Module({
       )}
       {page === "Automations" && (
         <p>
-          Scheduled prospecting runs separately in ChatGPT Tasks. Use this list
-          to document workflows. Editing a record does not change the schedule.
+          The US prospecting switch controls discovery only. Research, approved
+          drafts and reply checks run separately through ChatGPT Tasks,
+          Sunday–Thursday at 10 AM Dhaka time. Other workflows are notes.
         </p>
       )}
       {page === "Calendar" && <p>Agenda in Dhaka time</p>}
@@ -625,25 +705,76 @@ function Module({
             )}
             <p>{r.notes}</p>
             {page === "Leads" && <LeadTools row={r} brief={brief} />}
-            <button
-              onClick={() => {
-                open(r);
-                window.scrollTo(0, 0);
-              }}
-            >
-              Edit
-            </button>
-            <button
-              disabled={busy}
-              onClick={() =>
-                confirm("Delete " + r.title + "?") &&
-                save(null, r.id, () => {
-                  if (edit?.id === r.id) open(undefined);
-                })
-              }
-            >
-              Delete
-            </button>
+            {r.id === discoveryId ? (
+              <>
+                <p>{r.details.City}</p>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    transition(
+                      r,
+                      r.status === "Approved" ? "Paused" : "Approved",
+                    )
+                  }
+                >
+                  {r.status === "Approved"
+                    ? "Pause discovery"
+                    : "Start discovery"}
+                </button>
+              </>
+            ) : (
+              <>
+                {page === "Leads" &&
+                  r.status === "Researched" &&
+                  !r.details.Draft && (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => transition(r, "Approved")}
+                    >
+                      Approve for draft
+                    </button>
+                  )}
+                {page === "Leads" &&
+                  r.status === "Approved" &&
+                  !r.details.Draft && (
+                    <button
+                      disabled={busy}
+                      onClick={() => transition(r, "Researched")}
+                    >
+                      Withdraw approval
+                    </button>
+                  )}
+                {page === "Leads" && r.status === "Contacted" && (
+                  <button
+                    disabled={busy}
+                    onClick={() => transition(r, "Qualified")}
+                  >
+                    Qualify for CRM
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    open(r);
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    confirm("Delete " + r.title + "?") &&
+                    save(null, r.id, () => {
+                      if (edit?.id === r.id) open(undefined);
+                    })
+                  }
+                >
+                  Delete
+                </button>
+              </>
+            )}
           </article>
         ))}
       </section>

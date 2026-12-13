@@ -257,6 +257,14 @@ function App() {
     </main>
   );
 }
+const hunterModes = [
+  ["Discovery", "Find new businesses in approved cities."],
+  ["Opportunity", "Prioritize active requests, launches and upcoming events."],
+  ["Intelligence", "Identify specific gaps and recommend tailored services."],
+  ["All three", "Run all three modes in sequence."],
+] as const;
+const modeKey = "Lead Hunter mode";
+
 function Workspace({ session }: { session: Session }) {
   const [page, go] = useState("Overview"),
     [rows, set] = useState<Row[]>([]),
@@ -265,6 +273,26 @@ function Workspace({ session }: { session: Session }) {
     [role, choose] = useState(Object.keys(roles)[0]);
   const uid = session.user.id;
   const [context, briefLead] = useState("");
+  const hunter = rows.find(r => r.id === discoveryId && r.module === "Automations");
+  const currentMode = hunter?.details[modeKey] || "All three";
+  function changeMode(mode: string) {
+    if (!hunter || busy || currentMode === mode) return;
+    void run(async () => {
+      const { data, error } = await db.from("records")
+        .update({ details: { ...hunter.details, [modeKey]: mode } })
+        .eq("owner_id", uid).eq("id", discoveryId)
+        .eq("module", "Automations").eq("status", hunter.status)
+        .eq("details", JSON.stringify(hunter.details))
+        .select("*").maybeSingle();
+      if (error) throw error;
+      if (!data || data.details[modeKey] !== mode) {
+        await load();
+        fail("Mode change not confirmed. Check the latest setting and try again.");
+        return;
+      }
+      set(old => old.map(r => r.id === discoveryId ? data : r));
+    });
+  }
   function brief(r: Row, assistant: string) {
     briefLead(
       [
@@ -374,6 +402,29 @@ function Workspace({ session }: { session: Session }) {
         <h1>{page}</h1>
         {page === "Overview" && !busy && !error && <Daily rows={rows} />}
         <p role="alert">{error}</p>
+        {(page === "Live Operations" || page === "Automations") && hunter && (
+          <article aria-label="Lead Hunter mode">
+            <header>
+              <h2 style={{ margin: 0 }}>Lead Hunter</h2>
+              <small role="status">Saved mode · {currentMode}</small>
+            </header>
+            <div role="group" aria-label="Select operating mode"
+              style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,185px),1fr))", gap: 6 }}>
+              {hunterModes.map(([mode, description]) => (
+                <button key={mode} disabled={busy} aria-pressed={mode === currentMode}
+                  className={mode === currentMode ? "primary" : ""}
+                  onClick={() => changeMode(mode)}>
+                  <span style={{ display: "block", fontWeight: 700, marginBottom: 4 }}>
+                    {mode === currentMode && "✓ "}{mode}
+                  </span>
+                  <span style={{ fontSize: 13 }}>{description}</span>
+                </button>
+              ))}
+            </div>
+            <p style={{ marginBottom: 0 }}>Select a mode to save it for the next eligible run. Verification and approval rules stay in place.</p>
+            {hunter.status !== "Approved" && <p>US prospecting is inactive. Selecting a mode keeps it inactive.</p>}
+          </article>
+        )}
         {page === "Live Operations" ? (
           <Operations db={db} uid={uid} />
         ) : page === "Overview" ? (

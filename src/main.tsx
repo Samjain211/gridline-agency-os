@@ -1,21 +1,583 @@
-import {useState,useEffect} from 'react';
-import {createRoot} from 'react-dom/client';
-import {createClient, type Session} from '@supabase/supabase-js';
-import './style.css';
-const env=(import.meta as unknown as {env:Record<string,string>}).env;
-const db=env.VITE_SUPABASE_URL&&env.VITE_SUPABASE_ANON_KEY?createClient(env.VITE_SUPABASE_URL,env.VITE_SUPABASE_ANON_KEY):null;
-const modules=['Overview','AI Employees','Leads','Sales CRM','Projects','Clients','Calendar','Finance','AI Command Center','Automations','Settings'];
-const agents=['Agency Manager','Business Development','Sales Executive','Creative Executive','Operations Executive'];
-type Row={id:string;module:string;title:string;notes:string;status:string};
-function App(){
-const [session,setSession]=useState<Session|null>(null),[ready,setReady]=useState(false),[page,setPage]=useState('Overview'),[rows,setRows]=useState<Row[]>([]),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[title,setTitle]=useState(''),[notes,setNotes]=useState(''),[error,setError]=useState('');
-useEffect(()=>{if(!db)return;db.auth.getSession().then(({data})=>{setSession(data.session);setReady(true)});const {data}=db.auth.onAuthStateChange((_event,s)=>{setSession(s);setRows([])});return()=>data.subscription.unsubscribe()},[]);
-async function load(){if(!db||!session)return;const {data,error}=await db.from('records').select('id,module,title,notes,status').order('created_at',{ascending:false});if(error)setError(error.message);else setRows(data||[])}
-useEffect(()=>{void load()},[session]);
-async function add(){if(!db||!session||!title.trim())return;const {error}=await db.from('records').insert({module:page,title:title.trim(),notes});if(error)setError(error.message);else{setTitle('');setNotes('');await load()}}
-async function change(id:string,status:string){if(!db)return;const {error}=await db.from('records').update({status}).eq('id',id);if(error)setError(error.message);else await load()}
-if(!db)return <main><h1>Gridline Agency OS</h1><p>Setup required: configure Supabase environment variables. See docs/deployment.md.</p></main>;
-if(!ready)return <main>Loading…</main>;
-if(!session)return <main><h1>Gridline / Sign in</h1><form onSubmit={async e=>{e.preventDefault();setError('');const {error}=await db.auth.signInWithPassword({email,password});if(error)setError(error.message);setPassword('')}}><input type="email" required placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" required placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/><button>Sign in</button></form><p role="alert">{error}</p></main>;
-return <div className="shell"><aside><div className="brand">GRIDLINE<span>AGENCY OS / 01</span></div><nav>{modules.map(m=><button key={m} className={page===m?'active':''} onClick={()=>{setPage(m);setTitle('');setNotes('');setError('')}}>{m}</button>)}</nav><button onClick={()=>void db.auth.signOut()}>Sign out</button></aside><main><header>WORKSPACE / {page.toUpperCase()}</header><h1>{page}</h1><p role="alert">{error}</p>{page==='Overview'?<div className="metrics">{['Leads','Clients','Projects','Finance'].map(m=><article key={m}><small>{m}</small><strong>{rows.filter(r=>r.module===m).length}</strong></article>)}</div>:page==='AI Employees'?<div className="cards">{agents.map(a=><article key={a}><h3>{a}</h3><p>Configuration planned · API not connected</p></article>)}</div>:page==='Settings'||page==='AI Command Center'?<article><p>External AI and automation connections require secure server-side configuration. See deployment documentation.</p></article>:<><form onSubmit={e=>{e.preventDefault();void add()}}><input required maxLength={200} placeholder="Record title" value={title} onChange={e=>setTitle(e.target.value)}/><textarea placeholder="Notes" value={notes} onChange={e=>setNotes(e.target.value)}/><button>Add record</button></form><div className="cards">{rows.filter(r=>r.module===page).map(r=><article key={r.id}><h3>{r.title}</h3><p>{r.notes}</p><select value={r.status} onChange={e=>void change(r.id,e.target.value)}>{['Pending','In progress','Complete'].map(s=><option key={s}>{s}</option>)}</select></article>)}</div></>}</main></div>}
-createRoot(document.getElementById('root')!).render(<App/>);
+import { useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { createClient, type Session } from "@supabase/supabase-js";
+import "./style.css";
+const db = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, {
+  auth: { storage: sessionStorage, detectSessionInUrl: false },
+});
+const schema: Record<string, string[][]> = {
+  Leads: [
+    ["Company", "Contact", "Source", "Follow-up"],
+    ["New", "Contacted", "Qualified", "Closed"],
+  ],
+  "Sales CRM": [
+    ["Opportunity", "Client", "Value BDT", "Follow-up"],
+    ["Discovery", "Proposal", "Negotiation", "Won", "Lost"],
+  ],
+  Projects: [
+    ["Deliverable", "Client", "Assigned to", "Deadline"],
+    ["Brief", "In progress", "Review", "Complete"],
+  ],
+  Clients: [
+    ["Client", "Contact", "Service"],
+    ["Active", "On hold", "Former"],
+  ],
+  Calendar: [
+    ["Event", "Start", "Location"],
+    ["Scheduled", "Complete", "Cancelled"],
+  ],
+  Finance: [
+    ["Transaction", "Amount BDT", "Date"],
+    ["Receivable", "Payable", "Income", "Expense"],
+  ],
+  Automations: [
+    ["Workflow", "Trigger", "Action"],
+    ["Draft", "Review", "Approved", "Paused"],
+  ],
+};
+const roles: Record<string, string> = {
+  "Agency Manager":
+    "Rank priorities and propose a weekly plan with owners and risks.",
+  "Business Development":
+    "Define prospect segments, lead sources and qualification criteria.",
+  "Sales Executive":
+    "Draft a personalized follow-up email and one meeting invitation.",
+  "Creative Executive":
+    "Develop three art directions with headlines and production notes.",
+  "Operations Executive":
+    "Map the workflow into triggers, tasks, dependencies and approval gates.",
+};
+type Row = {
+  id: string;
+  module: string;
+  title: string;
+  status: string;
+  notes: string;
+  details: Record<string, string>;
+};
+function App() {
+  const [setup, changeMode] = useState(false);
+  const [session, set] = useState<Session | null | undefined>(),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  useEffect(() => {
+    if (!db) return;
+    const { data } = db.auth.onAuthStateChange((_, s) => set(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (!db)
+    return (
+      <main>
+        Configure the project URL and publishable key before building.
+      </main>
+    );
+  if (session === undefined) return <main>Opening Gridline…</main>;
+  if (session) return <Workspace key={session.user.id} session={session} />;
+  return (
+    <main className="login">
+      <small>GRIDLINE / AGENCY OS</small>
+      <h1>{setup ? "Set up owner access" : "Welcome back"}</h1>
+      <form key={String(setup)}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          wait(true);
+          fail("");
+          try {
+            const credentials = {
+              email: String(f.get("email")).trim(),
+              password: String(f.get("password")),
+            };
+            if (setup) {
+              const { error } = await db.auth.signUp({
+                ...credentials,
+                options: { emailRedirectTo: window.location.origin },
+              });
+              if (error) {
+                fail("Registration unavailable. Check the owner email or try signing in.");
+              } else {
+                changeMode(false);
+                fail("Check your email and confirm your account. Then return here to sign in.");
+              }
+            } else {
+              const { error } = await db.auth.signInWithPassword(credentials);
+              if (error) fail("Unable to sign in. Check your details or try later.");
+            }
+          } catch {
+            fail("Connection failed.");
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <label>
+          Email
+          <input name="email" type="email" autoComplete="username" required />
+        </label>
+        <label>
+          Password
+          <input
+            name="password"
+            type="password"
+            minLength={setup ? 12 : 1}
+            autoComplete={setup ? "new-password" : "current-password"}
+            required
+          />
+        </label>
+        {setup && <small>Use a unique password of at least 12 characters. Only the registered owner email is eligible.</small>}
+        <button disabled={busy}>{setup ? "Send confirmation email" : "Sign in"}</button>
+        <button type="button" disabled={busy} onClick={() => { changeMode(!setup); fail(""); }}>
+          {setup ? "Back to sign in" : "First time? Set up owner access"}
+        </button>
+      </form>
+      <p role="alert">{error}</p>
+    </main>
+  );
+}
+function Workspace({ session }: { session: Session }) {
+  const [page, go] = useState("Overview"),
+    [rows, set] = useState<Row[]>([]),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(true),
+    [role, choose] = useState(Object.keys(roles)[0]);
+  const uid = session.user.id;
+  async function run(fn: () => Promise<void>) {
+    wait(true);
+    fail("");
+    try {
+      await fn();
+    } catch {
+      fail(
+        "Request failed. Check your connection and refresh before retrying.",
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  function load() {
+    return run(async () => {
+      const all: Row[] = [];
+      for (;;) {
+        const { data, error } = await db
+          .from("records")
+          .select("*")
+          .eq("owner_id", uid)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(all.length, all.length + 499);
+        if (error) throw error;
+        all.push(...data);
+        if (data.length < 500) break;
+      }
+      set(all);
+    });
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  const modules = Object.keys(schema);
+  return (
+    <div className="shell">
+      <aside>
+        <b>GRIDLINE</b>
+        <small>AGENCY OS</small>
+        <nav>
+          {[
+            "Overview",
+            ...modules,
+            "AI Employees",
+            "AI Command Center",
+            "Settings",
+          ].map((m) => (
+            <button
+              key={m}
+              aria-current={page === m ? "page" : undefined}
+              onClick={() => go(m)}
+            >
+              {m}
+            </button>
+          ))}
+        </nav>
+        <button
+          onClick={() =>
+            run(async () => {
+              const { error } = await db.auth.signOut({ scope: "local" });
+              if (error) throw error;
+            })
+          }
+        >
+          Sign out
+        </button>
+      </aside>
+      <main>
+        <header>
+          <small>PRIVATE WORKSPACE</small>
+          <button onClick={load} disabled={busy}>
+            {busy ? "Syncing…" : "Refresh ↻"}
+          </button>
+        </header>
+        <h1>{page}</h1>
+        <p role="alert">{error}</p>
+        {page === "Overview" ? (
+          <>
+            <section>
+              {modules.map((m) => (
+                <button className="metric" key={m} onClick={() => go(m)}>
+                  {m}
+                  <strong>{rows.filter((r) => r.module === m).length}</strong>
+                </button>
+              ))}
+            </section>
+            <h2>Awaiting review</h2>
+            {rows
+              .filter((r) => r.status === "Review")
+              .map((r) => (
+                <button key={r.id} onClick={() => go(r.module)}>
+                  {r.module} · {r.title}
+                </button>
+              ))}
+            {!rows.some((r) => r.status === "Review") && (
+              <p>Nothing waiting for review.</p>
+            )}
+          </>
+        ) : page === "Settings" ? (
+          <article>
+            {session.user.email}
+            <p>
+              This session is stored in this browser tab. Sign out before
+              leaving a shared device.
+            </p>
+          </article>
+        ) : page === "AI Employees" ? (
+          <section>
+            {Object.entries(roles).map(([name, task]) => (
+              <article key={name}>
+                <h3>{name}</h3>
+                <p>{task}</p>
+                <button
+                  onClick={() => {
+                    choose(name);
+                    go("AI Command Center");
+                  }}
+                >
+                  Open assistant →
+                </button>
+              </article>
+            ))}
+          </section>
+        ) : page === "AI Command Center" ? (
+          <Assistant key={role} role={role} choose={choose} />
+        ) : (
+          <Module
+            key={page}
+            page={page}
+            rows={rows.filter((r) => r.module === page)}
+            busy={busy}
+            save={(values, id, done) =>
+              run(async () => {
+                const table = db.from("records");
+                const q = values
+                  ? id
+                    ? table.update(values).eq("id", id)
+                    : table.insert({ ...values, owner_id: uid })
+                  : table.delete().eq("id", id);
+                const { data, error } = await q.select().single();
+                if (error) throw error;
+                set((old) =>
+                  values
+                    ? [data, ...old.filter((r) => r.id !== id)]
+                    : old.filter((r) => r.id !== id),
+                );
+                done();
+              })
+            }
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+function Module({
+  page,
+  rows,
+  busy,
+  save,
+}: {
+  page: string;
+  rows: Row[];
+  busy: boolean;
+  save: (v: Omit<Row, "id"> | null, id: string, done: () => void) => void;
+}) {
+  const [[title, ...fields], statuses] = schema[page];
+  const [edit, open] = useState<Row | null>(),
+    [search, find] = useState(""),
+    [filter, limit] = useState("");
+  const visible = rows.filter(
+    (r) =>
+      (!filter || r.status === filter) &&
+      [r.title, r.notes, ...Object.values(r.details)]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  if (page === "Calendar")
+    visible.sort((a, b) =>
+      (a.details.Start || "").localeCompare(b.details.Start || ""),
+    );
+  const total = (s: string) =>
+    rows
+      .filter((r) => r.status === s)
+      .reduce(
+        (n, r) => n + Math.round(Number(r.details["Amount BDT"] || 0) * 100),
+        0,
+      );
+  return (
+    <>
+      {page === "Finance" && (
+        <h2>
+          Net cash · ৳{" "}
+          {((total("Income") - total("Expense")) / 100).toLocaleString()}
+        </h2>
+      )}
+      {page === "Automations" && (
+        <p>Plan and approve workflows here. Actions stay manual.</p>
+      )}
+      {page === "Calendar" && <p>Agenda in Dhaka time</p>}
+      <header>
+        <input
+          aria-label="Search"
+          placeholder="Search records"
+          value={search}
+          onChange={(e) => find(e.target.value)}
+        />
+        <select
+          aria-label="Filter"
+          value={filter}
+          onChange={(e) => limit(e.target.value)}
+        >
+          <option value="">All statuses</option>
+          {[...new Set([...statuses, ...rows.map((r) => r.status)])].map(
+            (s) => (
+              <option key={s}>{s}</option>
+            ),
+          )}
+        </select>
+        <button className="primary" onClick={() => open(null)}>
+          + New
+        </button>
+      </header>
+      {edit !== undefined && (
+        <form
+          key={edit?.id || "new"}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget),
+              get = (k: string) => String(f.get(k)).trim();
+            save(
+              {
+                title: get("title"),
+                module: page,
+                status: get("status"),
+                notes: get("notes"),
+                details: Object.fromEntries(fields.map((k) => [k, get(k)])),
+              },
+              edit?.id || "",
+              () => {
+                open(undefined);
+                find("");
+                limit("");
+              },
+            );
+          }}
+        >
+          <label>
+            {title}
+            <input
+              name="title"
+              defaultValue={edit?.title}
+              required
+              pattern=".*[^ ].*"
+              maxLength={200}
+            />
+          </label>
+          {fields.map((k) => {
+            const type = k.includes("BDT")
+              ? "number"
+              : k === "Start"
+                ? "datetime-local"
+                : ["Deadline", "Date", "Follow-up"].includes(k)
+                  ? "date"
+                  : "text";
+            return (
+              <label key={k}>
+                {k}
+                <input
+                  name={k}
+                  type={type}
+                  min={type === "number" ? 0.01 : undefined}
+                  step={type === "number" ? 0.01 : undefined}
+                  required={
+                    type === "number" ||
+                    k === "Start" ||
+                    page === "Finance" ||
+                    page === "Automations"
+                  }
+                  defaultValue={edit?.details[k]}
+                />
+              </label>
+            );
+          })}
+          <label>
+            Status
+            <select name="status" defaultValue={edit?.status}>
+              {[...new Set([...statuses, ...(edit ? [edit.status] : [])])].map(
+                (s) => (
+                  <option key={s}>{s}</option>
+                ),
+              )}
+            </select>
+          </label>
+          <label>
+            Notes
+            <textarea name="notes" defaultValue={edit?.notes} />
+          </label>
+          <button disabled={busy}>Save</button>
+          <button type="button" onClick={() => open(undefined)}>
+            Cancel
+          </button>
+        </form>
+      )}
+      <p>{visible.length} records</p>
+      <section>
+        {visible.map((r) => (
+          <article key={r.id}>
+            <small>{r.status}</small>
+            <h3>{r.title}</h3>
+            {fields.map(
+              (k) =>
+                r.details[k] && (
+                  <div key={k}>
+                    {k} · {r.details[k]}
+                  </div>
+                ),
+            )}
+            <p>{r.notes}</p>
+            <button
+              onClick={() => {
+                open(r);
+                window.scrollTo(0, 0);
+              }}
+            >
+              Edit
+            </button>
+            <button
+              disabled={busy}
+              onClick={() =>
+                confirm("Delete " + r.title + "?") &&
+                save(null, r.id, () => {
+                  if (edit?.id === r.id) open(undefined);
+                })
+              }
+            >
+              Delete
+            </button>
+          </article>
+        ))}
+      </section>
+    </>
+  );
+}
+type LocalModel = {
+  availability: () => Promise<string>;
+  create: () => Promise<{
+    prompt: (s: string) => Promise<string>;
+    destroy: () => void;
+  }>;
+};
+function Assistant({
+  role,
+  choose,
+}: {
+  role: string;
+  choose: (s: string) => void;
+}) {
+  const [brief, write] = useState(""),
+    [draft, show] = useState(""),
+    [busy, wait] = useState(false);
+  const prompt =
+    role +
+    " for Gridline. " +
+    roles[role] +
+    " Draft only. Flag assumptions and require human review.\n" +
+    brief;
+  return (
+    <article>
+      <select
+        aria-label="Assistant"
+        disabled={busy}
+        value={role}
+        onChange={(e) => choose(e.target.value)}
+      >
+        {Object.keys(roles).map((s) => (
+          <option key={s}>{s}</option>
+        ))}
+      </select>
+      <h3>{roles[role]}</h3>
+      <label>
+        Brief
+        <textarea
+          disabled={busy}
+          value={brief}
+          onChange={(e) => {
+            write(e.target.value);
+            show("");
+          }}
+        />
+      </label>
+      <button
+        className="primary"
+        disabled={busy || !brief.trim()}
+        onClick={async () => {
+          wait(true);
+          try {
+            const model = (window as Window & { LanguageModel?: LocalModel })
+              .LanguageModel;
+            if (!model || (await model.availability()) !== "available")
+              throw Error();
+            const ai = await model.create();
+            try {
+              show(await ai.prompt(prompt));
+            } finally {
+              ai.destroy();
+            }
+          } catch {
+            show(
+              "Local AI unavailable. Copy this prompt for manual use.\n\n" +
+                prompt,
+            );
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        {busy ? "Drafting…" : "Draft on device"}
+      </button>
+      <p>
+        Uses an installed browser model when available. Nothing is sent or
+        published.
+      </p>
+      {draft && (
+        <label>
+          Review and edit
+          <textarea
+            rows={10}
+            value={draft}
+            onChange={(e) => show(e.target.value)}
+          />
+        </label>
+      )}
+    </article>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
+

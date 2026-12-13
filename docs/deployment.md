@@ -1,8 +1,9 @@
-# Deployment
-1. Create Supabase project, execute supabase/schema.sql once, disable public signup and create your own authorized user.
-2. Copy .env.example to .env.local and set project URL and public anon key. Never use service-role key in frontend.
-3. npm install; npm run build; npm run dev.
-4. Connect private GitHub repo to Cloudflare Pages, build command npm run build, output dist, configure public VITE variables.
-5. Configure n8n on a secured host. Store AI provider credentials in n8n, not frontend. Use authenticated webhooks and verify caller identity. External actions require human approval.
-6. Test two accounts for record isolation, login/logout, CRUD and error states before real client use.
-No deployment or external service provisioning has been performed.
+# Agency OS on Cloudflare Workers
+
+The dedicated gridline-agency-os Worker tracks main in Samjain211/gridline-agency-os. Leave portfolio, DNS and routes unchanged. Keep the Free plan. Use Node 24, npm run build and npx wrangler deploy from the repository root. The assets directory is dist. Use npx wrangler deploy --dry-run for local verification. Confirm the production target before merging.
+
+Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY as build variables. Use the existing project URL and public publishable key. The project-specific legacy anon JWT is also accepted. Build fails for missing settings. Never set privileged credentials in frontend variables.
+
+The existing database already has the details migration. For an empty database apply supabase/schema.sql then the migration. Run supabase/security-test.sql in the SQL editor as administrator with rollback intact. The existing project already has the registration guard with the owner's email digest embedded. For new projects replace current_setting('gridline.owner_email_sha256') in the guard migration with a quoted SHA256 hex digest of the lowercase owner email before applying. Keep email confirmation on. Use First time on the sign-in screen, confirm via email, then sign in. Disable new signups in Auth after setup. Check login, CRUD, reload, sign out and isolation in preview before promotion. Check _headers on the served page. Roll back via Worker deployment history if necessary. The additive details column can stay.
+
+AI uses an already available browser LanguageModel, otherwise provides a prompt. No remote provider, workflow executor or automatic outbound actions. Finance uses BDT and calendar entries use Dhaka wall time.

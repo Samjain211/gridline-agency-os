@@ -11,9 +11,28 @@ const db = createClient(
 );
 const schema: Record<string, string[][]> = {
   Leads: [
-    ["Company", "Contact", "Source", "Follow-up", "Subject", "Draft"],
+    [
+      "Company",
+      "City",
+      "Category",
+      "Owner",
+      "Contact",
+      "Phone",
+      "Verification",
+      "Checked",
+      "Activity",
+      "Source",
+      "Owner source",
+      "Activity source",
+      "Social",
+      "Follow-up",
+      "Subject",
+      "Draft",
+    ],
     [
       "New",
+      "Research",
+      "Researched",
       "Review",
       "Approved",
       "Contacted",
@@ -48,6 +67,8 @@ const schema: Record<string, string[][]> = {
   ],
 };
 const roles: Record<string, string> = {
+  "Lead Researcher":
+    "Evaluate the supplied evidence for recent activity, decision maker, business needs and service fit. Separate observations from hypotheses. List unknowns and recommend qualify, hold or reject. Do not invent facts or draft outreach.",
   "Agency Manager":
     "Rank priorities and propose a weekly plan with owners and risks.",
   "Business Development":
@@ -176,7 +197,18 @@ function Workspace({ session }: { session: Session }) {
   const [context, briefLead] = useState("");
   function brief(r: Row, assistant: string) {
     briefLead(
-      [r.title, r.notes, r.details.Subject, r.details.Draft]
+      [
+        r.title,
+        r.details.City,
+        r.details.Category,
+        r.details.Owner,
+        r.details.Activity,
+        r.details.Verification,
+        r.details.Source,
+        r.notes,
+        r.details.Subject,
+        r.details.Draft,
+      ]
         .filter(Boolean)
         .join("\n\n"),
     );
@@ -359,8 +391,13 @@ function Module({
   const [edit, open] = useState<Row | null>(),
     [search, find] = useState(""),
     [filter, limit] = useState("");
+  const [city, selectCity] = useState("");
+  const cities = [
+    ...new Set(rows.map((r) => r.details.City).filter(Boolean)),
+  ].sort();
   const visible = rows.filter(
     (r) =>
+      (!city || r.details.City === city) &&
       (!filter || r.status === filter) &&
       [r.title, r.notes, ...Object.values(r.details)]
         .join(" ")
@@ -382,9 +419,43 @@ function Module({
     <>
       {page === "Leads" && (
         <article>
-          <small>OUTREACH</small>
+          <small>PROSPECT RESEARCH</small>
+          <label>
+            Market
+            <select
+              value={city}
+              onChange={(e) => {
+                selectCity(e.target.value);
+                limit("");
+                find("");
+              }}
+            >
+              <option value="">All cities</option>
+              {cities.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            onClick={() => {
+              find("");
+              limit("Research");
+            }}
+          >
+            Research queue
+          </button>
+          <p>
+            Confirm the owner, check business activity and record your findings
+            in Notes. Set the status to Approved only when ready for a draft.
+          </p>
           <h3>
-            {rows.filter((r) => r.status === "Review").length} ready for review
+            {
+              rows.filter(
+                (r) =>
+                  (!city || r.details.City === city) && r.status === "Review",
+              ).length
+            }{" "}
+            ready for review
           </h3>
           <p>
             Review the saved copy below. Make final changes in Gmail. Changing
@@ -536,7 +607,15 @@ function Module({
             {fields.map(
               (k) =>
                 !(
-                  page === "Leads" && ["Subject", "Draft", "Source"].includes(k)
+                  page === "Leads" &&
+                  [
+                    "Subject",
+                    "Draft",
+                    "Source",
+                    "Owner source",
+                    "Activity source",
+                    "Social",
+                  ].includes(k)
                 ) &&
                 r.details[k] && (
                   <div key={k}>
@@ -607,6 +686,26 @@ function LeadTools({
         ) : (
           <p>{Source}</p>
         ))}
+      {["Owner source", "Activity source", "Social"].map((label) => {
+        const url = row.details[label];
+        return url && url !== Source && /^https:\/\//i.test(url) ? (
+          <a key={label} href={url} target="_blank" rel="noreferrer">
+            {label} ↗
+          </a>
+        ) : null;
+      })}
+      {row.details.City && (
+        <a
+          href={
+            "https://www.google.com/maps/search/?api=1&query=" +
+            encodeURIComponent(row.title + " " + row.details.City)
+          }
+          target="_blank"
+          rel="noreferrer"
+        >
+          Check Google Maps ↗
+        </a>
+      )}
       {row.status === "Do not contact" ? (
         <p>Outreach blocked</p>
       ) : (
@@ -618,7 +717,7 @@ function LeadTools({
               <p>{Draft}</p>
             </details>
           )}
-          {recipient && (
+          {recipient && Draft && (
             <a
               target="_blank"
               rel="noreferrer"

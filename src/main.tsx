@@ -264,6 +264,7 @@ const hunterModes = [
   ["All three", "Run all three modes in sequence."],
 ] as const;
 const modeKey = "Lead Hunter mode";
+const senderAddressKey = "Sender postal address";
 
 function Workspace({ session }: { session: Session }) {
   const [page, go] = useState("Overview"),
@@ -275,19 +276,23 @@ function Workspace({ session }: { session: Session }) {
   const [context, briefLead] = useState("");
   const hunter = rows.find(r => r.id === discoveryId && r.module === "Automations");
   const currentMode = hunter?.details[modeKey] || "All three";
-  function changeMode(mode: string) {
-    if (!hunter || busy || currentMode === mode) return;
+  const senderAddress = hunter?.details[senderAddressKey] || "";
+  function saveProspectingSetting(
+    key: typeof modeKey | typeof senderAddressKey,
+    value: string,
+  ) {
+    if (!hunter || busy || (hunter.details[key] || "") === value) return;
     void run(async () => {
       const { data, error } = await db.from("records")
-        .update({ details: { ...hunter.details, [modeKey]: mode } })
+        .update({ details: { ...hunter.details, [key]: value } })
         .eq("owner_id", uid).eq("id", discoveryId)
         .eq("module", "Automations").eq("status", hunter.status)
         .eq("details", JSON.stringify(hunter.details))
         .select("*").maybeSingle();
       if (error) throw error;
-      if (!data || data.details[modeKey] !== mode) {
+      if (!data || data.details[key] !== value) {
         await load();
-        fail("Mode change not confirmed. Check the latest setting and try again.");
+        fail("Setting could not be saved. Check the latest setting and try again.");
         return;
       }
       set(old => old.map(r => r.id === discoveryId ? data : r));
@@ -413,7 +418,7 @@ function Workspace({ session }: { session: Session }) {
               {hunterModes.map(([mode, description]) => (
                 <button key={mode} disabled={busy} aria-pressed={mode === currentMode}
                   className={mode === currentMode ? "primary" : ""}
-                  onClick={() => changeMode(mode)}>
+                  onClick={() => saveProspectingSetting(modeKey, mode)}>
                   <span style={{ display: "block", fontWeight: 700, marginBottom: 4 }}>
                     {mode === currentMode && "✓ "}{mode}
                   </span>
@@ -456,13 +461,36 @@ function Workspace({ session }: { session: Session }) {
             )}
           </>
         ) : page === "Settings" ? (
-          <article>
-            {session.user.email}
-            <p>
-              This session is stored in this browser tab. Sign out before
-              leaving a shared device.
-            </p>
-          </article>
+          <>
+            <article>
+              <h2>Account</h2>
+              <p>{session.user.email}</p>
+              <p>This session is stored in this browser tab. Sign out before leaving a shared device.</p>
+            </article>
+            {hunter && (
+              <form key={senderAddress} onSubmit={event => {
+                event.preventDefault();
+                const value = new FormData(event.currentTarget).get("senderAddress");
+                saveProspectingSetting(senderAddressKey, String(value ?? "").trim());
+              }}>
+                <h2>US outreach email</h2>
+                <p role="status">
+                  {senderAddress ? "Sender address saved" : "Sender address required for US drafts"}
+                </p>
+                <label>
+                  Gridline Creative’s business postal address
+                  <textarea name="senderAddress" autoComplete="street-address"
+                    rows={3} maxLength={300} defaultValue={senderAddress}
+                    aria-describedby="sender-address-help" disabled={busy} />
+                </label>
+                <p id="sender-address-help">
+                  Sales Executive includes this address in Gmail drafts for approved US leads.
+                  Clear the field and save to remove it.
+                </p>
+                <button type="submit" disabled={busy}>Save sender address</button>
+              </form>
+            )}
+          </>
         ) : page === "AI Employees" ? (
           <section>
             {Object.entries(roles).map(([name, task]) => (

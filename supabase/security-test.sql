@@ -1,4 +1,6 @@
 begin;
+-- Temporary fixture accounts only. The transaction rolls back this change.
+alter table auth.users disable trigger gridline_registration;
 insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222');
 set local role authenticated;
 set local request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';

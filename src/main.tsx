@@ -56,6 +56,7 @@ type Row = {
   details: Record<string, string>;
 };
 function App() {
+  const [setup, changeMode] = useState(false);
   const [session, set] = useState<Session | null | undefined>(),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
@@ -75,20 +76,33 @@ function App() {
   return (
     <main className="login">
       <small>GRIDLINE / AGENCY OS</small>
-      <h1>Welcome back</h1>
-      <form
+      <h1>{setup ? "Set up owner access" : "Welcome back"}</h1>
+      <form key={String(setup)}
         onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           wait(true);
           fail("");
           try {
-            const { error } = await db.auth.signInWithPassword({
+            const credentials = {
               email: String(f.get("email")).trim(),
               password: String(f.get("password")),
-            });
-            if (error)
-              fail("Unable to sign in. Check your details or try later.");
+            };
+            if (setup) {
+              const { error } = await db.auth.signUp({
+                ...credentials,
+                options: { emailRedirectTo: window.location.origin },
+              });
+              if (error) {
+                fail("Registration unavailable. Check the owner email or try signing in.");
+              } else {
+                changeMode(false);
+                fail("Check your email and confirm your account. Then return here to sign in.");
+              }
+            } else {
+              const { error } = await db.auth.signInWithPassword(credentials);
+              if (error) fail("Unable to sign in. Check your details or try later.");
+            }
           } catch {
             fail("Connection failed.");
           } finally {
@@ -105,11 +119,16 @@ function App() {
           <input
             name="password"
             type="password"
-            autoComplete="current-password"
+            minLength={setup ? 12 : 1}
+            autoComplete={setup ? "new-password" : "current-password"}
             required
           />
         </label>
-        <button disabled={busy}>Sign in</button>
+        {setup && <small>Use a unique password of at least 12 characters. Only the registered owner email is eligible.</small>}
+        <button disabled={busy}>{setup ? "Send confirmation email" : "Sign in"}</button>
+        <button type="button" disabled={busy} onClick={() => { changeMode(!setup); fail(""); }}>
+          {setup ? "Back to sign in" : "First time? Set up owner access"}
+        </button>
       </form>
       <p role="alert">{error}</p>
     </main>

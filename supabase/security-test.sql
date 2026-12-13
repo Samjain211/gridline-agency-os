@@ -1,6 +1,12 @@
 begin;
--- Temporary fixture accounts only. The transaction rolls back this change.
-alter table auth.users disable trigger gridline_registration;
+-- Only this uncommitted transaction can use these fixture accounts.
+create or replace function public.gridline_owner_guard() returns trigger language plpgsql set search_path='' as $fixture$
+begin
+if new.id not in ('11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222') then
+raise exception 'Registration restricted' using errcode='42501';
+end if;
+return new;
+end $fixture$;
 insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222');
 set local role authenticated;
 set local request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';

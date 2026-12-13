@@ -45,7 +45,7 @@ export default function Operations({
       seq = 0;
     async function load() {
       const check = ++seq;
-      const [a, b] = await Promise.all([
+      const [a, b, pending] = await Promise.all([
         db
           .from("gridline_staff")
           .select("*")
@@ -57,12 +57,26 @@ export default function Operations({
           .eq("owner_id", uid)
           .order("updated_at", { ascending: false })
           .limit(250),
+        db
+          .from("gridline_jobs")
+          .select("*")
+          .eq("owner_id", uid)
+          .or("state.in.(Queued,Running),and(state.eq.Failed,attempts.lt.2)")
+          .order("created_at"),
       ]);
       if (!live || check !== seq) return;
-      setOffline(Boolean(a.error || b.error));
-      if (a.error || b.error) return;
+      setOffline(Boolean(a.error || b.error || pending.error));
+      if (a.error || b.error || pending.error) return;
       setTeam(a.data);
-      setJobs(b.data);
+      const combined = new Map<string, Job>();
+      for (const item of [...pending.data, ...b.data]) {
+        combined.set(item.id, item);
+      }
+      setJobs(
+        [...combined.values()].sort(
+          (x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at),
+        ),
+      );
       sync(new Date().toISOString());
     }
     const channel = db.channel("ops-" + uid);
@@ -207,7 +221,10 @@ export default function Operations({
                 .insert({ role_name: filter, task })
                 .select()
                 .single(),
-            () => f.reset(),
+            () => {
+              const entry = f.elements.namedItem("task");
+              if (entry instanceof HTMLTextAreaElement) entry.value = "";
+            },
           );
         }}
       >
@@ -237,8 +254,8 @@ export default function Operations({
       </form>
       <h2>Activity history</h2>
       <p>
-        Showing the latest 250 updated tasks across all roles. Failed tasks get
-        one retry. Blocked tasks need review.
+        Showing open work and the latest 250 updates across all roles. Failed
+        tasks get one retry. Blocked tasks need review.
       </p>
       {!list.length && <p>No matching activity recorded.</p>}
       {list.map((j) => (

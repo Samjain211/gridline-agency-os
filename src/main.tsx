@@ -273,6 +273,11 @@ function Workspace({ session }: { session: Session }) {
         r.details.Category,
         r.details.Owner,
         r.details.Activity,
+        r.details["Signal date"],
+        r.details["Activity source"],
+        r.details.Offer,
+        r.details.Fit,
+        r.details.Concept,
         r.details.Verification,
         r.details.Source,
         r.notes,
@@ -338,7 +343,11 @@ function Workspace({ session }: { session: Session }) {
             <button
               key={m}
               aria-current={page === m ? "page" : undefined}
-              onClick={() => go(m)}
+              onClick={() => {
+                if (page === "Live Operations" && m !== "Live Operations")
+                  void load();
+                go(m);
+              }}
             >
               {m}
             </button>
@@ -371,7 +380,13 @@ function Workspace({ session }: { session: Session }) {
           <>
             <section>
               {modules.map((m) => (
-                <button className="metric" key={m} onClick={() => go(m)}>
+                <button
+                  className="metric"
+                  key={m}
+                  onClick={() => {
+                    go(m);
+                  }}
+                >
                   {m}
                   <strong>{rows.filter((r) => r.module === m).length}</strong>
                 </button>
@@ -771,6 +786,12 @@ function Module({
             )}
             {page === "Leads" && r.status === "Researched" && !fresh(r) && (
               <p>Needs a fresh evidence check before approval.</p>
+            )}
+            {page === "Leads" && r.details.Concept && (
+              <details>
+                <summary>Creative concept</summary>
+                <p>{r.details.Concept}</p>
+              </details>
             )}
             <p>{r.notes}</p>
             {page === "Leads" && <LeadTools row={r} brief={brief} />}

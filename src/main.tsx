@@ -1,4 +1,5 @@
 import Operations from "./Operations";
+import CloudDiscovery from "./CloudDiscovery";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, type Session } from "@supabase/supabase-js";
@@ -368,6 +369,7 @@ function Workspace({ session }: { session: Session }) {
           {[
             "Overview",
             "Live Operations",
+            "Cloud Discovery",
             ...modules,
             "AI Employees",
             "AI Command Center",
@@ -432,6 +434,8 @@ function Workspace({ session }: { session: Session }) {
         )}
         {page === "Live Operations" ? (
           <Operations db={db} uid={uid} />
+        ) : page === "Cloud Discovery" ? (
+          <CloudDiscovery db={db} uid={uid} />
         ) : page === "Overview" ? (
           <>
             <section>

@@ -14,4 +14,4 @@ Monitor `public.gridline_cloud_runs` and `cron.job_run_details`. Pause only this
 ```sql
 select cron.unschedule('gridline-cloud-discovery-hourly');
 ```
-Next: add owner-authenticated dashboard view, more permitted public buying-signal feeds, deduplicate against social research, and integrate qualified candidates into the existing reporting workflow. Never auto-send outreach.
+The authenticated Agency OS now includes a Cloud Discovery page with recorded run totals, source-linked candidates, provisional scores, review status, notes, follow-up dates and 30-second refresh while visible. The 10 PM LinkedIn task is configured to read discovery results as supplementary unverified signals. Next: verify production deployment, add more permitted public buying-signal feeds and deduplicate across social research. Never auto-send outreach.

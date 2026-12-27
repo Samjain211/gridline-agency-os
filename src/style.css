@@ -190,3 +190,11 @@ article button {
 .ops h3 {
   overflow-wrap: anywhere;
 }
+
+.cloud-discovery article { margin: 12px 0; overflow-wrap: anywhere; }
+.cloud-discovery .cloud-metrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+.cloud-discovery .cloud-metrics strong { font-size: 32px; margin-top: 10px; }
+.cloud-discovery .cloud-status { font-size: 20px; letter-spacing: 0; }
+.cloud-discovery a { color: #c5ef79; }
+.cloud-discovery header > label { max-width: 100%; }
+.cloud-discovery form { margin-bottom: 0; }
